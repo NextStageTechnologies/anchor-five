@@ -55,12 +55,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.evaluate(() => { for (let i = 0; i < 10; i++) document.querySelector('#tMinus').click(); });
   await sleep(600);
   out.timerFired = await p.$eval('#timer', e => e.className);
-  // finish -> recovery offer
+  // finish -> logged; recovery is optional and started later from the Train screen
   await p.evaluate(() => { const c = window.__AF_STATE().current; c.lifts.forEach(e => e.sets = e.sets.map(() => 5)); });
   await p.click('#finish'); await sleep(300);
-  out.recoveryOffer = await p.evaluate(() => !!document.querySelector('#rgo') && document.querySelector('.sheet-card').innerText.includes('Hot Tub'));
+  out.recoveryOffer = await p.evaluate(() => !document.querySelector('#rgo') && !window.__AF_STATE().recoveryActive); // no forced recovery
   await shot(p, 'v2-finished-offer');
-  await p.click('#rgo'); await sleep(200);
+  await p.click('#dn'); await sleep(200);
+  await p.click('#recov'); await sleep(200);
   await p.click('#rGo'); await sleep(1300);
   await shot(p, 'v2-recovery');
   out.recoveryRunning = await p.evaluate(() => { const R = window.__AF_STATE().recoveryActive; return !!R && R.cd.startedAt != null; });
