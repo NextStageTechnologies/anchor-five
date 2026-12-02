@@ -215,8 +215,18 @@
     if (!S.recoveryActive) return '';
     return '<button class="chip recov-live" id="recovBanner" type="button">' + recoveryBannerLabel() + '</button>';
   }
+  /* Optional, secondary entry point: start a sauna/hot-tub timer any time, with or without a workout. */
+  function recoveryCardHtml(primary) {
+    if (S.recoveryActive) return '';
+    var cand = AF.latestSessionToday(S, Date.now());
+    var sub = cand ? 'Optional. Start it whenever you get to the sauna or hot tub. It will log with ' + esc(sessionName(cand)) + ' from today.'
+      : 'Optional. Start a sauna or hot tub timer any time. No workout needed.';
+    return '<div class="card recov-card"><div class="ro-title">Recovery</div><div class="note" style="margin:2px 0 4px">' + sub + '</div>' +
+      '<button class="btn' + (primary ? '' : ' ghost') + ' sm" id="recov">Start recovery</button></div>';
+  }
   function bindRecoveryBanner() {
-    var b = $('#recovBanner'); if (b) b.onclick = function () { openRecovery(null); };
+    var b = $('#recovBanner'); if (b) b.onclick = function () { openRecovery(); };
+    var rb = $('#recov'); if (rb) rb.onclick = function () { openRecovery(); };
     ensureRecoveryTick();
   }
   function ensureRecoveryTick() {
@@ -371,7 +381,8 @@
 
   function renderPreview() {
     var w = S.nextWorkout;
-    var html = recoveryBannerHtml() + '<div class="hero"><div><div class="w">Up next</div><div class="big">Workout <span>' + w + '</span></div></div>' +
+    var doneToday = !!AF.latestSessionToday(S, Date.now());
+    var html = recoveryBannerHtml() + (doneToday ? recoveryCardHtml(true) : '') + '<div class="hero"><div><div class="w">Up next</div><div class="big">Workout <span>' + w + '</span></div></div>' +
       '<div class="seg" style="width:110px"><button data-nw="A" class="' + (w === 'A' ? 'on' : '') + '">A</button><button data-nw="B" class="' + (w === 'B' ? 'on' : '') + '">B</button></div></div>';
     AF.WORKOUTS[w].forEach(function (k) {
       var L = S.lifts[k], d = AF.LIFTS[k], db = isDB(k);
@@ -391,7 +402,7 @@
         (d.items.length ? '<button class="btn sm" data-sd="' + d.id + '">Start ' + esc(d.name) + '</button>' : '<button class="btn ghost sm" data-ad="' + d.id + '">+ Add exercises</button>') + '</div>';
     });
     html += '<div class="grid2"><button class="btn ghost sm" id="lib">Exercise library</button><button class="btn ghost sm" id="newDay">+ Build a day</button></div>' +
-      '<button class="btn ghost sm recov-btn" id="recov">Sauna / hot tub timer</button>';
+      (doneToday ? '' : recoveryCardHtml(false));
     if (!S.history.length) html += '<div class="note" style="margin-top:14px">First time? Set your starting weights in <b>Setup</b>. Start light — the program adds weight every session you complete all your reps.</div>';
     else {
       var last = S.history[S.history.length - 1];
@@ -410,7 +421,6 @@
     view.querySelectorAll('[data-ad]').forEach(function (b) { b.onclick = function () { openLibrary({ kind: 'day', id: b.dataset.ad }); }; });
     $('#lib').onclick = function () { openLibrary(null); };
     $('#newDay').onclick = function () { var d = newDay(); if (d) openLibrary({ kind: 'day', id: d.id }); };
-    $('#recov').onclick = function () { openRecovery(null); };
   }
   function newDay() {
     var name = prompt('Name this workout day (e.g. "Cable Day", "Arms")', 'Day ' + ((S.customDays || []).length + 1));
@@ -445,24 +455,16 @@
     c.finished = new Date().toISOString();
     S.current = null;
     var res = AF.applySession(S, c);
-    save(); stopTimer(); keepAwake(false); tab = 'train'; render();
+    save(); stopTimer(); keepAwake(false); tab = 'train'; render(); window.scrollTo(0, 0);
     var rows = res.changes.map(function (ch) {
       var txt = ch.type === 'up' ? '<span class="ok">+' + fmt(ch.to - ch.from) + ' → ' + fmt(ch.to) + '</span>'
         : ch.type === 'deload' ? '<span class="bad">Deload → ' + fmt(ch.to) + '</span>'
         : '<span class="muted">Repeat ' + fmt(ch.to) + ' (' + ch.fails + '/' + AF.FAILS_BEFORE_DELOAD + ')</span>';
       return '<div class="change"><span>' + liftName(ch.lift) + '</span>' + txt + '</div>';
     }).join('');
-    var rt = (S.recovery && S.recovery.type) || 'sauna';
     openSheet('<h3>Logged. Fair winds.</h3>' + (rows ? '<div class="note">Next time (Workout ' + S.nextWorkout + '):</div>' + rows : '<div class="note">' + esc(sessionName(c)) + ' saved to your log. Up next in the 5×5: Workout ' + S.nextWorkout + '.</div>') +
-      '<div class="recov-offer"><div class="ro-title">Recommended recovery</div>' +
-      '<div class="note" style="margin:2px 0 10px">Warm up and wind down with a short heat session.</div>' +
-      '<div class="seg"><button data-rt="sauna" class="' + (rt === 'sauna' ? 'on' : '') + '">Sauna · ' + AF.RECOVERY.sauna.rec + ' min</button>' +
-      '<button data-rt="hottub" class="' + (rt === 'hottub' ? 'on' : '') + '">Hot Tub · ' + AF.RECOVERY.hottub.rec + ' min</button></div>' +
-      '<button class="btn" id="rgo">Start recovery timer</button><button class="btn ghost sm" id="dn">Skip</button></div>', function (r) {
-      r.querySelectorAll('[data-rt]').forEach(function (b) {
-        b.onclick = function () { rt = b.dataset.rt; r.querySelectorAll('[data-rt]').forEach(function (x) { x.classList.toggle('on', x === b); }); };
-      });
-      $('#rgo', r).onclick = function () { closeSheet(); S.recovery.type = rt; openRecovery(c.id); };
+      '<div class="note" style="margin:12px 4px 4px">Heading to the sauna or hot tub later? Tap <b>Start recovery</b> on the Train screen whenever you are ready, even after closing the app.</div>' +
+      '<button class="btn" id="dn">Done</button>', function (r) {
       $('#dn', r).onclick = closeSheet;
     });
   }
@@ -480,7 +482,7 @@
         var r = it.r, rd = new Date(r.date), mins = Math.round(r.actualSec / 60);
         html += '<div class="card recov-log"><div class="hist-item"><div><b>' + AF.RECOVERY[r.type].name + ' · ' + mins + ' min</b><div class="d">' +
           rd.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) +
-          (r.actualSec < r.plannedSec - 30 ? ' · planned ' + Math.round(r.plannedSec / 60) + ' min' : '') + '</div></div>' +
+          (r.actualSec < r.plannedSec - 30 ? ' · planned ' + Math.round(r.plannedSec / 60) + ' min' : '') + (findSession(r.afterSession) ? ' · after ' + esc(sessionName(findSession(r.afterSession))) : '') + '</div></div>' +
           '<button class="chip" data-rdel="' + r.id + '">Delete</button></div></div>';
         return;
       }
@@ -788,10 +790,21 @@
   function openRecovery(afterSession) {
     if (!S.recoveryActive) {
       var type = (S.recovery && S.recovery.type) || 'sauna';
-      S.recoveryActive = { type: type, afterSession: afterSession || null, cd: AF.cdNew(AF.recoveryMinutes(type, S.recovery.minutes[type]) * 60), alerted: false };
+      var cand = AF.latestSessionToday(S, Date.now());
+      var attach = afterSession === undefined ? (cand ? cand.id : null) : afterSession;
+      S.recoveryActive = { type: type, afterSession: attach, candidate: cand ? cand.id : null, cd: AF.cdNew(AF.recoveryMinutes(type, S.recovery.minutes[type]) * 60), alerted: false };
       save();
     }
     tab = 'recovery'; render(); window.scrollTo(0, 0);
+  }
+  function findSession(id) { return id ? S.history.filter(function (h) { return h.id === id; })[0] || null : null; }
+  function sessionClock(h) { return new Date(h.finished || h.date).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  /* Which workout this recovery will be logged with (today's latest session), or on its own. */
+  function recoveryContextHtml(R) {
+    var att = findSession(R.afterSession), cand = findSession(R.candidate);
+    if (att) return '<div class="note recov-ctx">Logs with <b>' + esc(sessionName(att)) + '</b> from today, ' + sessionClock(att) + '. <a href="#" class="lnk" id="rAttach">Log on its own</a></div>';
+    if (cand) return '<div class="note recov-ctx">Logs on its own. <a href="#" class="lnk" id="rAttach">Attach to ' + esc(sessionName(cand)) + ' from today</a></div>';
+    return '<div class="note recov-ctx">No workout today. This logs on its own.</div>';
   }
   function renderRecovery() {
     var R = S.recoveryActive; if (!R) { tab = 'train'; return renderTrain(); }
@@ -803,15 +816,16 @@
       '<div class="r-time" id="rTime">' + clockMs(AF.cdRemaining(R.cd, now)) + '</div>' +
       '<div class="r-bar"><div id="rBar" style="width:' + (100 * AF.cdElapsed(R.cd, now) / R.cd.duration).toFixed(1) + '%"></div></div>' +
       '<div class="r-adj"><button class="chip" id="rMinus"' + (started ? ' disabled' : '') + '>−1 min</button><span><b>' + mins + '</b> min</span><button class="chip" id="rPlus"' + (started ? ' disabled' : '') + '>+1 min</button></div>' +
+      recoveryContextHtml(R) +
       '<div class="grid2"><button class="btn" id="rGo">' + (running ? 'Pause' : started ? 'Resume' : 'Start') + '</button><button class="btn ghost" id="rReset">Reset</button></div>' +
-      (started ? '<button class="btn ghost sm" id="rEnd">Finish now & log</button>' : '') + '</div>' +
+      (started ? '<button class="btn ghost sm" id="rEnd">Finish now & log</button>' : '') +
+      '<button class="btn ghost sm" id="rSkip">' + (started ? 'Cancel without logging' : 'Skip recovery') + '</button></div>' +
       '<div class="card safety"><b>Stay safe in the heat</b><ul>' +
       '<li>Drink water before and after — you lose fluid fast.</li>' +
       '<li>Cool down for a few minutes after lifting before you get in.</li>' +
       '<li>Get out right away if you feel dizzy, light-headed, nauseous or unwell.</li>' +
       '<li>Skip it after alcohol, and check with a doctor first if you are pregnant or have heart or blood-pressure conditions.</li></ul>' +
-      '<div class="note" style="margin:6px 0 0">General guidance only — not medical advice.</div></div>' +
-      '<button class="btn ghost sm" id="rSkip">' + (started ? 'Cancel without logging' : 'Skip recovery') + '</button>';
+      '<div class="note" style="margin:6px 0 0">General guidance only — not medical advice.</div></div>';
     view.innerHTML = html;
     view.querySelectorAll('[data-rt]').forEach(function (b) {
       b.onclick = function () {
@@ -836,6 +850,7 @@
     if ($('#rEnd')) $('#rEnd').onclick = function () { finishRecovery(true); };
     $('#rSkip').onclick = function () { if (started && !confirm('Stop without logging this session?')) return; endRecovery(); toast('Recovery skipped'); };
     $('#rBack').onclick = function () { tab = 'train'; render(); };
+    if ($('#rAttach')) $('#rAttach').onclick = function (e) { e.preventDefault(); R.afterSession = R.afterSession ? null : R.candidate; save(); render(); };
     if (!RIV) RIV = setInterval(tickRecovery, 250);
   }
   function tickRecovery() {
@@ -854,7 +869,7 @@
   }
   function finishRecovery(early) {
     var R = S.recoveryActive, now = Date.now();
-    var actual = AF.cdElapsed(R.cd, now) / 1000;
+    var actual = AF.cdActualSec(R.cd, now); // never more than planned, even if the app was closed past the end
     if (early) cancelNotice('recovery');
     AF.logRecovery(S, { type: R.type, plannedSec: R.cd.duration / 1000, actualSec: actual, afterSession: R.afterSession });
     endRecovery();
@@ -879,12 +894,20 @@
   document.querySelectorAll('.tabs button').forEach(function (b) {
     b.onclick = function () { tab = b.dataset.tab; render(); window.scrollTo(0, 0); };
   });
+  // A recovery screen that was opened but never started is not worth keeping across a reopen.
+  if (S.recoveryActive && !recoveryInProgress()) { S.recoveryActive = null; save(); }
   if (S.current) tab = 'train';
-  else if (S.recoveryActive) tab = 'recovery';
+  else if (S.recoveryActive && AF.cdRunning(S.recoveryActive.cd)) tab = 'recovery'; // running timer: back to it
   render();
   if (S.current || S.recoveryActive || S.restActive) keepAwake(true);
   resumeTimer();
   ensureRecoveryTick();
+  // Running recovery after a close/reopen: make sure the native backup notification is still armed for the real end time.
+  (function () {
+    var R = S.recoveryActive; if (!R || !AF.cdRunning(R.cd)) return;
+    var left = AF.cdRemaining(R.cd, Date.now()) / 1000;
+    if (left > 1) scheduleNotice('recovery', left, AF.RECOVERY[R.type].name + ' session done', 'Time to get out, cool down and drink some water.');
+  })();
   native('afSync', { action: 'pull' }); // iOS app: fetch iCloud copy + status
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

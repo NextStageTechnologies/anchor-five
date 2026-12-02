@@ -115,4 +115,57 @@ module.exports = function (t, AF, assert, sess, all5) {
     assert.equal(r.state.current.id, 'live');
     assert.equal(r.state.lifts.squat.weight, 135); // newer remote settings
   });
+
+  /* ---- optional / standalone recovery timer ---- */
+  const at = (y, m, d, h, mi) => new Date(y, m, d, h, mi, 0).toISOString();
+
+  t('latestSessionToday picks the newest session from the same local day, else null', () => {
+    const s = AF.defaultState();
+    assert.equal(AF.latestSessionToday(s, new Date(2026, 11, 2, 15, 0).getTime()), null);
+    s.history = [
+      { id: 'y', date: at(2026, 11, 1, 9, 0), finished: at(2026, 11, 1, 10, 0), workout: 'A', lifts: [], accessories: [] },
+      { id: 'a', date: at(2026, 11, 2, 8, 0), finished: at(2026, 11, 2, 8, 50), workout: 'A', lifts: [], accessories: [] },
+      { id: 'b', date: at(2026, 11, 2, 13, 0), finished: at(2026, 11, 2, 13, 40), workout: 'C', lifts: [], accessories: [] }
+    ];
+    const now = new Date(2026, 11, 2, 15, 0).getTime();
+    assert.equal(AF.latestSessionToday(s, now).id, 'b');
+    // next morning: nothing from "today", so recovery would log on its own
+    assert.equal(AF.latestSessionToday(s, new Date(2026, 11, 3, 7, 0).getTime()), null);
+    // a workout started before midnight but finished after counts for the day it finished
+    s.history.push({ id: 'late', date: at(2026, 11, 2, 23, 40), finished: at(2026, 11, 3, 0, 20), workout: 'B', lifts: [], accessories: [] });
+    assert.equal(AF.latestSessionToday(s, new Date(2026, 11, 3, 7, 0).getTime()).id, 'late');
+  });
+
+  t('finishing a workout does not create or start a recovery timer', () => {
+    const s = AF.defaultState();
+    AF.applySession(s, sess(s, all5));
+    assert.ok(!s.recoveryActive);
+    assert.equal((s.recoveryLog || []).length, 0);
+  });
+
+  t('recovery countdown survives a close/reopen: remaining comes from the wall clock', () => {
+    const s = AF.defaultState();
+    const t0 = 1800000000000;
+    s.recoveryActive = { type: 'sauna', afterSession: null, cd: AF.cdNew(900), alerted: false };
+    AF.cdStart(s.recoveryActive.cd, t0);
+    const reopened = AF.normalize(JSON.parse(JSON.stringify(s)));          // stored, app killed, reopened
+    const cd = reopened.recoveryActive.cd;
+    assert.equal(AF.cdRunning(cd), true);
+    assert.equal(AF.cdRemaining(cd, t0 + 20 * 60 * 1000), 0);             // 20 min later: finished
+    assert.equal(AF.cdRemaining(cd, t0 + 5 * 60 * 1000), 600000);         // 5 min later: 10 min left
+  });
+
+  t('time logged for a recovery never exceeds the planned length, even if the app stayed closed', () => {
+    const cd = AF.cdNew(900); AF.cdStart(cd, 1000);
+    assert.equal(AF.cdActualSec(cd, 1000 + 3 * 3600 * 1000), 900);
+    assert.equal(AF.cdActualSec(cd, 1000 + 60 * 1000), 60);
+  });
+
+  t('recovery with no workout logs on its own; with a workout it records afterSession', () => {
+    const s = AF.defaultState();
+    AF.logRecovery(s, { type: 'hottub', plannedSec: 720, actualSec: 720, afterSession: null });
+    assert.equal(s.recoveryLog[0].afterSession, null);
+    AF.logRecovery(s, { type: 'sauna', plannedSec: 900, actualSec: 900, afterSession: 'abc' });
+    assert.equal(s.recoveryLog[1].afterSession, 'abc');
+  });
 };

@@ -121,3 +121,7 @@ body.timing{padding-bottom:calc(200px + var(--safe-b))}
 .stat span .u{text-transform:none;font-style:normal}
 
 .recov-live{display:block;width:100%;text-align:center;margin:0 0 12px;padding:10px 12px;border-color:var(--brass);color:var(--brass2);background:rgba(227,167,47,.12)}
+.recov-card{margin:0 0 12px}
+.recov-card .btn{margin-top:8px}
+.recov-ctx{text-align:center;margin:10px 4px 0}
+.lnk{color:var(--brass2)}
