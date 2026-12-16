@@ -41,6 +41,33 @@
   function histW(session, weight) { return AF.convertWeight(weight, AF.sessionUnits(session), S.units); }
   function liftName(k) { return AF.LIFTS[k] ? AF.LIFTS[k].name : k; }
   function isDB(k) { return AF.isDumbbell(k); }
+  function isCable(k) { return AF.isCable(k); }
+  function noBar(k) { return AF.noBar(k); }
+  /* Picker: switch the exercise at `li` to one of its alternatives for the rest of this workout. */
+  function openSwap(li) {
+    var c = S.current; if (!c) return;
+    var e = c.lifts[li]; if (!e) return;
+    var opts = AF.swapOptions(e.lift);
+    var logged = e.sets.filter(function (r) { return r !== null; }).length;
+    var note = logged
+      ? 'The ' + logged + ' set' + (logged === 1 ? '' : 's') + ' you already logged stay' + (logged === 1 ? 's' : '') + ' with ' + esc(liftName(e.lift)) + '. The remaining ' + (e.sets.length - logged) + ' use the exercise you pick, at its own working weight.'
+      : 'Replaces ' + esc(liftName(e.lift)) + ' for this workout. Each exercise keeps its own working weight and progression.';
+    openSheet('<h3>Switch exercise</h3><div class="note">' + note + ' Next workout still uses your usual exercises.</div>' +
+      opts.map(function (k) {
+        var L = S.lifts[k] || { weight: 0 };
+        return '<button class="btn ' + (k === e.lift ? '' : 'ghost') + ' sm swap-opt" data-to="' + k + '"' + (k === e.lift ? ' disabled' : '') + '>' +
+          esc(liftName(k)) + ' · ' + fmt(L.weight) + ' ' + UL() + (isDB(k) ? ' ea' : '') + (k === e.lift ? ' (current)' : '') + '</button>';
+      }).join('') + '<button class="btn ghost sm" id="swc">Cancel</button>', function (r) {
+      $('#swc', r).onclick = closeSheet;
+      r.querySelectorAll('[data-to]').forEach(function (b) {
+        b.onclick = function () {
+          var to = b.dataset.to; if (to === e.lift) return;
+          AF.swapLift(S, c, li, to); save(); closeSheet(); render();
+          toast('Switched to ' + liftName(to));
+        };
+      });
+    });
+  }
   function toast(msg, ms) {
     var t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.add('hidden'); }, ms || 2200);
@@ -246,16 +273,22 @@
     var html = recoveryBannerHtml() + '<div class="hero"><div><div class="w">In progress</div><div class="big">' + sessionTitle(c) + '</div></div>' +
       '<div class="pill" id="elapsed">' + elapsed(c) + '</div></div>';
     c.lifts.forEach(function (e, li) {
-      var L = S.lifts[e.lift];
+      var L = S.lifts[e.lift] || { fails: 0 };
       var failNote = L.fails ? ' · <span class="bad">' + L.fails + ' miss' + (L.fails > 1 ? 'es' : '') + ' in a row</span>' : '';
-      html += '<div class="card"><div class="ex-head"><div><div class="ex-name">' + liftName(e.lift) + '</div>' +
-        '<div class="ex-sub">' + e.setsTarget + ' × ' + e.reps + (isDB(e.lift) ? ' · per dumbbell' : '') + failNote + '</div></div>' +
+      var canSwap = !e.partial && AF.swapOptions(e.lift).length > 1 && e.sets.some(function (r) { return r === null; });
+      var loggedN = e.sets.filter(function (r) { return r !== null; }).length;
+      html += '<div class="card' + (e.partial ? ' partial' : '') + '"><div class="ex-head"><div>' +
+        (canSwap ? '<button class="ex-name swapname" data-swap="' + li + '" aria-label="Switch ' + esc(liftName(e.lift)) + ' to another exercise">' + liftName(e.lift) + ' <span class="swap-ic" aria-hidden="true">⇄</span></button>'
+                 : '<div class="ex-name">' + liftName(e.lift) + '</div>') +
+        '<div class="ex-sub">' + (e.partial ? loggedN + ' set' + (loggedN === 1 ? '' : 's') + ' done · switched to ' + esc(liftName((c.lifts[li + 1] || {}).lift || e.lift))
+          : e.setsTarget + ' × ' + e.reps + (isDB(e.lift) ? ' · per dumbbell' : isCable(e.lift) ? ' · cable' : '') + failNote + (e.swappedFrom ? ' · switched from ' + esc(liftName(e.swappedFrom)) : '')) + '</div></div>' +
         '<button class="wbtn" data-w="' + li + '">' + fmt(e.weight) + ' <small>' + UL() + (isDB(e.lift) ? ' ea' : '') + '</small></button></div>' +
         '<div class="sets">' + e.sets.map(function (r, si) {
+          if (e.partial && r === null) return '';
           var cls = r === null ? '' : (r >= e.reps ? 'done' : 'miss');
           return '<button class="set ' + cls + '" data-l="' + li + '" data-s="' + si + '" aria-label="Set ' + (si + 1) + '">' + (r === null ? '' : r) + '</button>';
         }).join('') + '</div>' +
-        '<div class="row-actions">' + (isDB(e.lift) ? '<span class="chip dbtag">Dumbbells · ' + fmt(e.weight) + ' ' + UL() + ' each</span>' : '<button class="chip" data-plates="' + e.weight + '">Plates: ' + platesShort(e.weight) + '</button>') +
+        '<div class="row-actions">' + (isDB(e.lift) ? '<span class="chip dbtag">Dumbbells · ' + fmt(e.weight) + ' ' + UL() + ' each</span>' : isCable(e.lift) ? '<span class="chip dbtag">Cable · ' + fmt(e.weight) + ' ' + UL() + '</span>' : '<button class="chip" data-plates="' + e.weight + '">Plates: ' + platesShort(e.weight) + '</button>') +
         (S.showWarmups ? '<button class="chip ' + (openWarm[e.lift] ? 'on' : '') + '" data-warm="' + e.lift + '">Warm-up</button>' : '') +
         '<button class="chip" data-e1="' + li + '">e1RM ' + (AF.entryE1rm(e) ? fmt(AF.entryE1rm(e)) : '—') + '</button></div>';
       if (S.showWarmups && openWarm[e.lift]) {
@@ -294,6 +327,7 @@
     view.querySelectorAll('.set[data-l]').forEach(function (b) { b.onclick = function () { tapSet(+b.dataset.l, +b.dataset.s); }; });
     view.querySelectorAll('.set[data-a]').forEach(function (b) { b.onclick = function () { tapAcc(+b.dataset.a, +b.dataset.s); }; });
     view.querySelectorAll('[data-w]').forEach(function (b) { b.onclick = function () { editWeight(c.lifts[+b.dataset.w], true); }; });
+    view.querySelectorAll('[data-swap]').forEach(function (b) { b.onclick = function () { openSwap(+b.dataset.swap); }; });
     view.querySelectorAll('[data-plates]').forEach(function (b) { b.onclick = function () { showPlates(+b.dataset.plates); }; });
     view.querySelectorAll('[data-warm]').forEach(function (b) { b.onclick = function () { openWarm[b.dataset.warm] = !openWarm[b.dataset.warm]; render(); }; });
     view.querySelectorAll('[data-e1]').forEach(function (b) { b.onclick = function () { toast('Estimated 1-rep max (Epley) from your best set so far'); }; });
@@ -363,7 +397,7 @@
       '<div class="stepper"><button id="wm">−</button><input id="wv" type="number" inputmode="decimal" step="any" value="' + fmt(cur) + '"><button id="wp">+</button></div>' +
       '<div id="wpl"></div><button class="btn" id="wok">Save</button><button class="btn ghost sm" id="wc">Cancel</button>', function (r) {
       var inp = $('#wv', r);
-      var upd = function () { $('#wpl', r).innerHTML = db ? '' : platesHTML(+inp.value || 0); };
+      var upd = function () { $('#wpl', r).innerHTML = noBar(key) ? '' : platesHTML(+inp.value || 0); };
       $('#wm', r).onclick = function () { inp.value = fmt(Math.max(0, (+inp.value || 0) - inc)); upd(); };
       $('#wp', r).onclick = function () { inp.value = fmt((+inp.value || 0) + inc); upd(); };
       inp.oninput = upd; upd();
@@ -384,12 +418,13 @@
     var doneToday = !!AF.latestSessionToday(S, Date.now());
     var html = recoveryBannerHtml() + (doneToday ? recoveryCardHtml(true) : '') + '<div class="hero"><div><div class="w">Up next</div><div class="big">Workout <span>' + w + '</span></div></div>' +
       '<div class="seg" style="width:110px"><button data-nw="A" class="' + (w === 'A' ? 'on' : '') + '">A</button><button data-nw="B" class="' + (w === 'B' ? 'on' : '') + '">B</button></div></div>';
-    AF.WORKOUTS[w].forEach(function (k) {
-      var L = S.lifts[k], d = AF.LIFTS[k], db = isDB(k);
+    AF.WORKOUTS[w].forEach(function (k0) {
+      var k = (k0 === 'dbrow' && S.rowChoice && AF.SWAP_GROUPS.dbrow.indexOf(S.rowChoice) >= 0) ? S.rowChoice : k0;
+      var L = S.lifts[k] || { weight: 0, inc: 5, fails: 0 }, d = AF.LIFTS[k], db = isDB(k);
       html += '<div class="card"><div class="ex-head"><div><div class="ex-name">' + d.name + '</div><div class="ex-sub">' + d.sets + ' × ' + d.reps +
         (L.fails ? ' · <span class="bad">' + L.fails + '/' + AF.FAILS_BEFORE_DELOAD + ' misses before deload</span>' : ' · +' + fmt(L.inc) + ' ' + UL() + ' on success') +
         '</div></div><button class="wbtn" data-pw="' + k + '">' + fmt(L.weight) + ' <small>' + UL() + (db ? ' ea' : '') + '</small></button></div>' +
-        '<div class="note" style="margin:8px 0 0">' + (db ? 'Per dumbbell — ' + fmt(L.weight) + ' ' + UL() + ' in each hand' : 'Plates per side: ' + platesShort(L.weight)) + '</div></div>';
+        '<div class="note" style="margin:8px 0 0">' + (db ? 'Per dumbbell — ' + fmt(L.weight) + ' ' + UL() + ' in each hand' : isCable(k) ? 'Cable stack' : 'Plates per side: ' + platesShort(L.weight)) + '</div></div>';
     });
     var acc = S.accessories[w] || [];
     if (acc.length) html += '<div class="note">+ accessories: ' + acc.map(function (a) { return esc(a.name) + ' ' + a.sets + '×' + a.reps; }).join(', ') + '</div>';
@@ -449,9 +484,9 @@
 
   function finishWorkout() {
     var c = S.current;
-    var open = c.lifts.some(function (e) { return e.sets.some(function (x) { return x === null; }); });
+    var open = c.lifts.some(function (e) { return !e.partial && e.sets.some(function (x) { return x === null; }); });
     if (open && !confirm('Some sets are not logged. They will count as missed (0 reps). Finish anyway?')) return;
-    c.lifts.forEach(function (e) { e.sets = e.sets.map(function (x) { return x === null ? 0 : x; }); });
+    c.lifts.forEach(function (e) { if (e.partial) e.sets = e.sets.filter(function (x) { return x !== null; }); else e.sets = e.sets.map(function (x) { return x === null ? 0 : x; }); });
     c.finished = new Date().toISOString();
     S.current = null;
     var res = AF.applySession(S, c);
@@ -491,8 +526,10 @@
         d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) + '</div></div>' +
         '<button class="chip" data-del="' + h.id + '">Delete</button></div><div class="hist-lifts">' +
         h.lifts.map(function (e) {
+          var sets = (e.sets || []).filter(function (x) { return x !== null; });
+          if (e.partial && !sets.length) return '';
           var ok = AF.isSuccess(e);
-          return '<div><span>' + liftName(e.lift) + ' ' + fmt(histW(h, e.weight)) + (isDB(e.lift) ? ' ea' : '') + '</span><span class="' + (ok ? 'ok' : 'bad') + '">' + e.sets.join('/') + '</span></div>';
+          return '<div><span>' + liftName(e.lift) + ' ' + fmt(histW(h, e.weight)) + (isDB(e.lift) ? ' ea' : '') + (e.partial ? ' <small class="muted">(switched)</small>' : '') + '</span><span class="' + (ok ? 'ok' : 'bad') + '">' + sets.join('/') + '</span></div>';
         }).join('') +
         (h.accessories || []).map(function (a) {
           return '<div class="muted"><span>' + esc(a.name) + (a.weight ? ' ' + fmt(histW(h, a.weight)) : '') + '</span><span>' + a.sets.map(function (x) { return x === null ? '–' : x; }).join('/') + '</span></div>';
@@ -517,11 +554,13 @@
   /* ---------------- PROGRESS ---------------- */
   function renderProgress() {
     var keys = AF.PROGRAM_LIFTS.slice();
-    // Old Barbell Row history (pre-v2) stays viewable if there is any.
-    if (S.history.some(function (h) { return h.lifts.some(function (e) { return e.lift === 'row'; }); })) keys.splice(3, 0, 'row');
+    keys.splice(3, 0, 'row'); // Barbell Row is an option again, with its own chart
+    AF.VARIANT_LIFTS.forEach(function (k) {
+      if (k !== 'row' && S.history.some(function (h) { return h.lifts.some(function (e) { return e.lift === k; }); })) keys.push(k);
+    });
     if (keys.indexOf(progLift) < 0) progLift = 'squat';
     var html = '<div class="seg" style="flex-wrap:wrap">' + keys.map(function (k) {
-      return '<button data-pl="' + k + '" class="' + (k === progLift ? 'on' : '') + '">' + ({ squat: 'SQ', bench: 'BP', dbrow: 'DB ROW', row: 'BB ROW', ohp: 'OHP', deadlift: 'DL' })[k] + '</button>';
+      return '<button data-pl="' + k + '" class="' + (k === progLift ? 'on' : '') + '">' + ({ squat: 'SQ', bench: 'BP', dbrow: 'DB ROW', row: 'BB ROW', ohp: 'OHP', deadlift: 'DL', fsquat: 'FRONT SQ', dbbench: 'DB BENCH', cablerow: 'CABLE ROW', dbpress: 'DB PRESS', rdl: 'RDL' })[k] + '</button>';
     }).join('') + '</div>';
     var pts = [];
     S.history.forEach(function (h) {
@@ -609,13 +648,17 @@
   function renderSettings() {
     var html = '<h2>Units</h2><div class="seg"><button data-u="lb" class="' + (u() === 'lb' ? 'on' : '') + '">Pounds (LBs)</button><button data-u="kg" class="' + (u() === 'kg' ? 'on' : '') + '">Kilograms (kg)</button></div>' +
       '<h2>Lifts — next working weight & increment</h2><div class="card">';
-    AF.PROGRAM_LIFTS.forEach(function (k) {
-      html += '<div class="grid2" style="margin-bottom:10px;grid-template-columns:1.4fr 1fr 1fr;align-items:end"><div><b>' + liftName(k) + '</b>' + (isDB(k) ? '<div class="note" style="margin:2px 0">per dumbbell</div>' : '') +
+    AF.ALL_LIFTS.forEach(function (k) {
+      var variantNote = AF.PROGRAM_LIFTS.indexOf(k) < 0 ? '<div class="note" style="margin:2px 0">variant' + (isDB(k) ? ' · per dumbbell' : isCable(k) ? ' · cable' : '') + '</div>' : '';
+      html += '<div class="grid2" style="margin-bottom:10px;grid-template-columns:1.4fr 1fr 1fr;align-items:end"><div><b>' + liftName(k) + '</b>' + (isDB(k) && !variantNote ? '<div class="note" style="margin:2px 0">per dumbbell</div>' : '') + variantNote +
         (S.lifts[k].fails ? '<div class="note bad" style="margin:2px 0">' + plural(S.lifts[k].fails, 'miss', 'misses') + ' <a href="#" data-rf="' + k + '" style="color:var(--brass2)">reset</a></div>' : '') + '</div>' +
         '<div class="field"><label>Weight</label><input data-lw="' + k + '" type="number" inputmode="decimal" step="any" value="' + fmt(S.lifts[k].weight) + '"></div>' +
         '<div class="field"><label>+ per win</label><input data-li="' + k + '" type="number" inputmode="decimal" step="any" value="' + fmt(S.lifts[k].inc) + '"></div></div>';
     });
     html += '<div class="note">Complete every rep → weight goes up next time. Miss reps ' + AF.FAILS_BEFORE_DELOAD + ' sessions in a row → drop ' + (AF.DELOAD_PCT * 100) + '% and build back.</div></div>' +
+      '<h2>Row for Workout A</h2><div class="seg">' + ['dbrow', 'row', 'cablerow'].map(function (k) {
+        return '<button data-rc="' + k + '" class="' + ((S.rowChoice || 'dbrow') === k ? 'on' : '') + '">' + liftName(k) + '</button>';
+      }).join('') + '</div><div class="note">Which row Workout A starts with. Dumbbell Row is the default. You can also switch the row mid-workout by tapping its name.</div>' +
       '<h2>Bar & plates</h2><div class="card"><div class="grid2"><div class="field"><label>Bar weight (' + UL() + ')</label><input id="sb" type="number" inputmode="decimal" step="any" value="' + fmt(S.bar) + '"></div>' +
       '<div class="field"><label>Plates you own (per side, comma list)</label><input id="sp" value="' + S.plates.map(fmt).join(', ') + '"></div></div></div>' +
       '<h2>Rest timer (seconds)</h2><div class="card"><div class="grid2" style="grid-template-columns:1fr 1fr 1fr">' +
@@ -667,6 +710,7 @@
     num($('#r3'), function (v) { S.rest.failAgain = Math.round(v); });
     $('#testBeep').onclick = function () { unlockAudio(); alertDone('rest'); };
     $('#libLink').onclick = function (e) { e.preventDefault(); openLibrary(null); };
+    view.querySelectorAll('[data-rc]').forEach(function (b) { b.onclick = function () { S.rowChoice = b.dataset.rc; save(); render(); }; });
     view.querySelectorAll('[data-wu]').forEach(function (b) { b.onclick = function () { S.showWarmups = b.dataset.wu === '1'; save(); render(); }; });
     var acc = function (attr, fn) {
       view.querySelectorAll('[data-' + attr + ']').forEach(function (el) {

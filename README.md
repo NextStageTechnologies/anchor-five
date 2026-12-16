@@ -13,6 +13,7 @@ A no-frills, offline strength tracker built around two alternating 5×5 workouts
 ## Features
 - Tap a set to log it: 5 → 4 → 3 → 2 → 1 → 0 → clear
 - Rest timer starts on its own: 90 s after a good set, 3 min after a miss, 5 min after a second miss (change these in Setup). It is saved with the workout, so a reload or a trip to another tab still shows the same countdown. Plays a chime when time's up, and vibrates on Android. In the iOS app the chime dims (ducks) your music instead of stopping it, and a notification backs it up if the app isn't open.
+- Mid-workout swap: tap an exercise's name (⇄) to switch it to an alternative for the rest of that workout (e.g. Dumbbell Row ⇄ Barbell Row ⇄ Seated Cable Row; bench ⇄ dumbbell bench; squat ⇄ front squat; overhead press ⇄ dumbbell press; deadlift ⇄ Romanian deadlift). Sets already logged stay with the original exercise; each variant keeps its own working weight and progression. Setup → Row for Workout A chooses which row Workout A starts with (Dumbbell Row by default). Barbell Row is also in the exercise library.
 - Exercise library (v2): Free Weights / Cable Machine toggle; add an exercise to today's workout or to Workout A/B, or build your own extra days
 - Sauna / hot tub recovery timer, optional and separate from the workout (sauna 15 min, hot tub 12 min by default, adjustable). Finishing a workout never starts it. Tap **Start recovery** on the Train screen whenever you get to the sauna or hot tub, even after closing the app; it attaches to today's latest session if there is one, or logs on its own. A running timer keeps counting by the clock through a close/reopen, and the iOS app's backup notification still fires at the end. Start/pause/reset, "Cancel without logging", and a chime at the end; sessions show in the log
 - Upgrading from v1: Barbell Row history is kept (shown as "Barbell Row"); the new Dumbbell Row starts at half your last row weight per dumbbell, rounded down to 5 lb (115 lb row → 55 lb dumbbells)
@@ -49,7 +50,7 @@ Tips
 - Keep the ringer on if you want to hear the timer alert. iPhones don't let web apps vibrate.
 - iOS pauses web apps in the background, so the timer can't alert you while the phone is locked or you're in another app. The countdown is still correct when you come back.
 - Go to **Setup → Export JSON** now and then and save the file to Files/iCloud. Deleting the home-screen app also deletes its data.
-- Updating: upload the new files, then bump `CACHE` in `sw.js` so phones pick up the change. Current cache name: `anchorfive-v2.0.2`.
+- Updating: upload the new files, then bump `CACHE` in `sw.js` so phones pick up the change. Current cache name: `anchorfive-v2.0.3`.
 
 ## Development
 - Files: `index.html`, `app.css`, `app.js` (UI), `logic.js` (program rules, no DOM), `sw.js`, `manifest.json`, `icons/`

@@ -1,8 +1,9 @@
 // v2 tests: Dumbbell Row, migration, exercise library, custom days, recovery timer, sync merge.
 module.exports = function (t, AF, assert, sess, all5) {
-  t('standard program has no Barbell Row; Dumbbell Row is per-dumbbell, +5 lb', () => {
+  t('Workout A defaults to Dumbbell Row (per-dumbbell, +5 lb); Barbell Row is available as an option with its own weight', () => {
     const s = AF.defaultState();
-    assert.ok(!s.lifts.row); assert.ok(s.lifts.dbrow);
+    assert.ok(s.lifts.row); assert.ok(s.lifts.dbrow); assert.equal(s.rowChoice, 'dbrow');
+    assert.equal(s.lifts.row.weight, 65); assert.equal(AF.LIFTS.row.name, 'Barbell Row');
     assert.equal(AF.LIFTS.dbrow.name, 'Dumbbell Row'); assert.ok(AF.isDumbbell('dbrow'));
     assert.equal(s.lifts.dbrow.inc, 5); assert.equal(s.lifts.dbrow.weight, 20);
     assert.deepEqual(AF.PROGRAM_LIFTS, ['squat', 'bench', 'dbrow', 'ohp', 'deadlift']);
@@ -36,13 +37,15 @@ module.exports = function (t, AF, assert, sess, all5) {
     assert.equal(s.lifts.dbrow.weight, 65); // 135/2 = 67.5 -> 65 per dumbbell
     assert.equal(s.lifts.dbrow.inc, 5);
     assert.equal(s.history[0].lifts[0].lift, 'row'); assert.equal(AF.LIFTS.row.name, 'Barbell Row');
-    assert.equal(s.current.lifts[0].lift, 'dbrow'); assert.deepEqual(s.current.lifts[0].sets, [5, 5, null, null, null]);
+    // Barbell row is selectable again, so an in-progress barbell row is kept as barbell row.
+    assert.equal(s.current.lifts[0].lift, 'row'); assert.deepEqual(s.current.lifts[0].sets, [5, 5, null, null, null]);
+    assert.equal(s.lifts.row.weight, 135); assert.equal(s.lifts.row.fails, 2);
     assert.equal(s.lifts.squat.weight, 200); assert.equal(s.lifts.bench.fails, 1); assert.equal(s.nextWorkout, 'B');
     s.nextWorkout = 'A'; assert.deepEqual(AF.newSession(s).lifts.map(e => e.lift), ['squat', 'bench', 'dbrow']);
     assert.deepEqual(s.customDays, []); assert.deepEqual(s.recoveryLog, []);
     // finishing the migrated in-progress session doesn't crash and advances dbrow
     const c = s.current; s.current = null; c.lifts[0].sets = [5, 5, 5, 5, 5];
-    AF.applySession(s, c); assert.equal(s.lifts.dbrow.weight, 70);
+    AF.applySession(s, c); assert.equal(s.lifts.row.weight, 140); assert.equal(s.lifts.dbrow.weight, 65);
   });
   t('migration in kg; v1 data with no row at all gets the default', () => {
     const s = AF.normalize({ units: 'kg', lifts: { row: { weight: 60, inc: 2.5 } }, history: [] });

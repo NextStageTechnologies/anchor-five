@@ -11,11 +11,31 @@
     squat:    { name: 'Squat',          sets: 5, reps: 5 },
     bench:    { name: 'Bench Press',    sets: 5, reps: 5 },
     dbrow:    { name: 'Dumbbell Row',   sets: 5, reps: 5, dumbbell: true },
+    // Variants: usable by swapping mid-workout (or as the row you start Workout A with). Each keeps its own working weight.
+    fsquat:   { name: 'Front Squat',            sets: 5, reps: 5 },
+    dbbench:  { name: 'Dumbbell Bench Press',   sets: 5, reps: 5, dumbbell: true },
+    cablerow: { name: 'Seated Cable Row',       sets: 5, reps: 5, cable: true },
+    dbpress:  { name: 'Dumbbell Shoulder Press', sets: 5, reps: 5, dumbbell: true },
+    rdl:      { name: 'Romanian Deadlift',      sets: 3, reps: 8 },
     ohp:      { name: 'Overhead Press', sets: 5, reps: 5 },
     deadlift: { name: 'Deadlift',       sets: 1, reps: 5 },
-    row:      { name: 'Barbell Row',    sets: 5, reps: 5, legacy: true }
+    row:      { name: 'Barbell Row',    sets: 5, reps: 5 }
   };
   var PROGRAM_LIFTS = ['squat', 'bench', 'dbrow', 'ohp', 'deadlift'];
+  var VARIANT_LIFTS = ['row', 'fsquat', 'dbbench', 'cablerow', 'dbpress', 'rdl'];
+  var ALL_LIFTS = PROGRAM_LIFTS.concat(VARIANT_LIFTS);
+  /* Alternatives offered when you tap an exercise's name mid-workout. First entry = the standard lift. */
+  var SWAP_GROUPS = {
+    squat: ['squat', 'fsquat'],
+    bench: ['bench', 'dbbench'],
+    dbrow: ['dbrow', 'row', 'cablerow'],
+    row: ['dbrow', 'row', 'cablerow'],
+    cablerow: ['dbrow', 'row', 'cablerow'],
+    ohp: ['ohp', 'dbpress'],
+    deadlift: ['deadlift', 'rdl']
+  };
+  function swapOptions(liftKey) { return (SWAP_GROUPS[liftKey] || [liftKey]).slice(); }
+  function isCable(k) { return !!(LIFTS[k] && LIFTS[k].cable); }
   var WORKOUTS = { A: ['squat', 'bench', 'dbrow'], B: ['squat', 'ohp', 'deadlift'] };
   var FAILS_BEFORE_DELOAD = 3;
   var DELOAD_PCT = 0.10;
@@ -23,9 +43,9 @@
 
   var UNIT_DEFAULTS = {
     lb: { bar: 45, inc: 5, dlInc: 10, dbInc: 5, dbMin: 5, round: 5, plates: [45, 35, 25, 10, 5, 2.5],
-          start: { squat: 45, bench: 45, dbrow: 20, ohp: 45, deadlift: 95, row: 65 } },
+          start: { squat: 45, bench: 45, dbrow: 20, ohp: 45, deadlift: 95, row: 65, fsquat: 45, dbbench: 20, cablerow: 50, dbpress: 15, rdl: 65 } },
     kg: { bar: 20, inc: 2.5, dlInc: 5, dbInc: 2.5, dbMin: 2.5, round: 2.5, plates: [25, 20, 15, 10, 5, 2.5, 1.25],
-          start: { squat: 20, bench: 20, dbrow: 10, ohp: 20, deadlift: 40, row: 30 } }
+          start: { squat: 20, bench: 20, dbrow: 10, ohp: 20, deadlift: 40, row: 30, fsquat: 20, dbbench: 10, cablerow: 20, dbpress: 7.5, rdl: 30 } }
   };
 
   /* ---------- exercise library ---------- */
@@ -37,6 +57,8 @@
     ex('db-bench', 'Dumbbell Bench Press', 'free', 'Chest', 3, 10, true),
     ex('incline-db', 'Incline Dumbbell Press', 'free', 'Chest', 3, 10, true),
     ex('db-fly', 'Dumbbell Fly', 'free', 'Chest', 3, 12, true),
+    ex('bb-row', 'Barbell Row', 'free', 'Back', 5, 5),
+    ex('db-row-2', 'Dumbbell Row', 'free', 'Back', 5, 5, true),
     ex('db-row-1arm', 'One-Arm Dumbbell Row', 'free', 'Back', 3, 10, true),
     ex('db-pullover', 'Dumbbell Pullover', 'free', 'Back', 3, 12, false),
     ex('rdl', 'Romanian Deadlift (DB)', 'free', 'Legs', 3, 10, true),
@@ -133,7 +155,7 @@
     units = units || 'lb';
     var d = UNIT_DEFAULTS[units];
     var lifts = {};
-    PROGRAM_LIFTS.forEach(function (k) { lifts[k] = liftDefaults(k, d); });
+    ALL_LIFTS.forEach(function (k) { lifts[k] = liftDefaults(k, d); });
     return {
       version: STATE_VERSION,
       units: units,
@@ -143,6 +165,7 @@
       rest: { success: 90, fail: 180, failAgain: 300 },
       showWarmups: true,
       nextWorkout: 'A',
+      rowChoice: 'dbrow', // which row Workout A starts with: dbrow | row | cablerow
       accessories: {
         A: [{ name: 'Dips', sets: 3, reps: 10, weight: 0 }],
         B: [{ name: 'Chin-ups', sets: 3, reps: 8, weight: 0 }]
@@ -166,12 +189,19 @@
     return Math.round(Math.floor(x / step + 1e-9) * step * 1000) / 1000;
   }
   function isDumbbell(k) { return !!(LIFTS[k] && LIFTS[k].dumbbell); }
+  /** No barbell: dumbbells or a cable stack. */
+  function noBar(k) { return isDumbbell(k) || isCable(k); }
   /** Lowest sensible weight for a lift: empty bar, or the smallest dumbbell step. */
-  function minWeight(k, state) { return isDumbbell(k) ? UNIT_DEFAULTS[state.units].dbMin : state.bar; }
+  function minWeight(k, state) { return isDumbbell(k) ? UNIT_DEFAULTS[state.units].dbMin : (isCable(k) ? 0 : state.bar); }
 
   /** Did this lift entry hit every rep of every set? */
   function isSuccess(entry) {
     var target = entry.reps || 5;
+    // Swapped out mid-exercise: judged only on the sets done with it (and only if at least one was done).
+    if (entry.partial) {
+      var done = entry.sets.filter(function (r) { return r !== null; });
+      return done.length > 0 && done.every(function (r) { return r >= target; });
+    }
     var n = entry.setsTarget || entry.sets.length;
     if (entry.sets.length < n) return false;
     for (var i = 0; i < n; i++) if (!(entry.sets[i] >= target)) return false;
@@ -181,7 +211,7 @@
   /** Weight to use after a deload. Never below the empty bar (or smallest dumbbell for DB lifts). */
   function deloadWeight(weight, state, liftKey) {
     var step = UNIT_DEFAULTS[state.units].round;
-    if (isDumbbell(liftKey)) step = UNIT_DEFAULTS[state.units].dbInc;
+    if (noBar(liftKey)) step = UNIT_DEFAULTS[state.units].dbInc;
     return Math.max(minWeight(liftKey, state), floorTo(weight * (1 - DELOAD_PCT), step));
   }
 
@@ -195,6 +225,7 @@
     (session.lifts || []).forEach(function (e) {
       var L = state.lifts[e.lift];
       if (!L) return;
+      if (e.partial && !e.sets.some(function (r) { return r !== null; })) { e.success = null; return; }
       var before = e.weight;
       var ok = isSuccess(e);
       e.success = ok;
@@ -251,7 +282,7 @@
 
   /** Warm-up sets leading to a work weight. Dumbbell lifts: one lighter set (no bar). */
   function warmups(work, state, liftKey) {
-    if (isDumbbell(liftKey)) {
+    if (noBar(liftKey)) {
       var dstep = UNIT_DEFAULTS[state.units].dbInc;
       var lw = floorTo(work * 0.5, dstep);
       return lw >= dstep && lw < work ? [{ weight: lw, reps: 8 }] : [];
@@ -260,7 +291,7 @@
     var step = UNIT_DEFAULTS[state.units].round;
     var sets = [];
     if (work <= bar) return sets;
-    if (liftKey === 'deadlift' || liftKey === 'row') {
+    if (liftKey === 'deadlift' || liftKey === 'row' || liftKey === 'rdl') {
       // pulled from the floor: start higher than empty bar
     } else {
       sets.push({ weight: bar, reps: 5 }, { weight: bar, reps: 5 });
@@ -309,8 +340,9 @@
       units: state.units,
       workout: w,
       lifts: WORKOUTS[w].map(function (k) {
+        if (k === 'dbrow' && state.rowChoice && SWAP_GROUPS.dbrow.indexOf(state.rowChoice) >= 0 && state.lifts[state.rowChoice]) k = state.rowChoice;
         var n = LIFTS[k].sets;
-        return { lift: k, weight: state.lifts[k].weight, reps: LIFTS[k].reps, setsTarget: n, sets: new Array(n).fill(null) };
+        return { lift: k, weight: state.lifts[k].weight, reps: LIFTS[k].reps, setsTarget: n, sets: new Array(n).fill(null), base: k };
       }),
       accessories: (state.accessories[w] || []).map(accFromTemplate)
     };
@@ -365,6 +397,41 @@
     if (item && item.weight != null) item.weight = convertWeight(item.weight, from, to);
   }
 
+  function ensureLift(state, k) {
+    if (!state.lifts[k]) state.lifts[k] = liftDefaults(k, UNIT_DEFAULTS[state.units]);
+    return state.lifts[k];
+  }
+
+  /**
+   * Mid-workout swap. Replaces the exercise at index `li` with `toKey` for the rest of the session.
+   * Sets already logged stay with the original exercise (it becomes a "partial" entry, judged only on
+   * those sets); the replacement gets the remaining set slots at its own working weight.
+   * With nothing logged yet, the exercise is simply replaced in place.
+   * Returns the index of the (new) active entry.
+   */
+  function swapLift(state, session, li, toKey) {
+    var e = session.lifts[li];
+    if (!e || !LIFTS[toKey] || e.lift === toKey || e.partial) return li;
+    ensureLift(state, toKey);
+    var logged = e.sets.filter(function (r) { return r !== null; }).length;
+    var mk = function (n) {
+      var reps = LIFTS[toKey].reps;
+      return { lift: toKey, weight: state.lifts[toKey].weight, reps: reps, setsTarget: n, sets: new Array(n).fill(null),
+        base: e.base || e.lift, swappedFrom: e.lift };
+    };
+    if (!logged) {
+      var fresh = mk(e.sets.length);
+      session.lifts[li] = fresh;
+      return li;
+    }
+    var remaining = e.sets.length - logged;
+    if (remaining <= 0) return li; // every set already logged: nothing left to swap
+    e.partial = true;
+    var neu = mk(remaining);
+    session.lifts.splice(li + 1, 0, neu);
+    return li + 1;
+  }
+
   /** Switch units, converting current working weights. Past log entries keep their original numbers and a unit tag. */
   function convertUnits(state, to) {
     if (state.units === to) return state;
@@ -374,8 +441,8 @@
     var d = UNIT_DEFAULTS[to];
     Object.keys(state.lifts).forEach(function (k) {
       var L = state.lifts[k];
-      if (isDumbbell(k)) {
-        L.weight = Math.max(d.dbMin, roundTo(L.weight * f, d.dbInc));
+      if (noBar(k)) {
+        L.weight = Math.max(minWeight(k, { units: to }), roundTo(L.weight * f, d.dbInc));
         L.inc = d.dbInc;
       } else {
         L.weight = Math.max(d.bar, roundTo(L.weight * f, d.round));
@@ -410,12 +477,9 @@
       var w = old && Number(old.weight) > 0 ? Math.max(d.dbMin, floorTo(Number(old.weight) / 2, d.dbInc)) : d.start.dbrow;
       obj.lifts.dbrow = { weight: w, inc: d.dbInc, fails: 0 };
     }
-    if (obj.current && Array.isArray(obj.current.lifts)) {
-      obj.current.lifts.forEach(function (e) {
-        if (e.lift === 'row') { e.lift = 'dbrow'; e.weight = obj.lifts.dbrow.weight; }
-      });
-    }
+    // (v2 switched an in-progress barbell row to dumbbell row. Barbell row is selectable again, so it is left alone.)
     if (obj.nextWorkout !== 'A' && obj.nextWorkout !== 'B') obj.nextWorkout = 'A';
+    if (['dbrow', 'row', 'cablerow'].indexOf(obj.rowChoice) < 0) obj.rowChoice = 'dbrow';
     return obj;
   }
 
@@ -427,7 +491,7 @@
     Object.keys(base).forEach(function (k) { if (obj[k] === undefined) obj[k] = base[k]; });
     migrateRow(obj);
     Object.keys(LIFTS).forEach(function (k) {
-      if (!obj.lifts[k]) { if (LIFTS[k].legacy) return; obj.lifts[k] = base.lifts[k]; }
+      if (!obj.lifts[k]) obj.lifts[k] = base.lifts[k];
       var def = base.lifts[k] || liftDefaults(k, UNIT_DEFAULTS[obj.units]);
       var w = Number(obj.lifts[k].weight);
       obj.lifts[k].weight = (isFinite(w) && w >= 0) ? w : def.weight;
@@ -516,7 +580,8 @@
   }
 
   return {
-    LIFTS: LIFTS, PROGRAM_LIFTS: PROGRAM_LIFTS, WORKOUTS: WORKOUTS, UNIT_DEFAULTS: UNIT_DEFAULTS,
+    LIFTS: LIFTS, PROGRAM_LIFTS: PROGRAM_LIFTS, VARIANT_LIFTS: VARIANT_LIFTS, ALL_LIFTS: ALL_LIFTS, WORKOUTS: WORKOUTS,
+    SWAP_GROUPS: SWAP_GROUPS, swapOptions: swapOptions, swapLift: swapLift, isCable: isCable, noBar: noBar, UNIT_DEFAULTS: UNIT_DEFAULTS,
     FAILS_BEFORE_DELOAD: FAILS_BEFORE_DELOAD, DELOAD_PCT: DELOAD_PCT, STATE_VERSION: STATE_VERSION,
     EXERCISES: EXERCISES, EX_BY_ID: EX_BY_ID, exercisesFor: exercisesFor, itemFromExercise: itemFromExercise,
     RECOVERY: RECOVERY, recoveryMinutes: recoveryMinutes, logRecovery: logRecovery, latestSessionToday: latestSessionToday, cdActualSec: cdActualSec,

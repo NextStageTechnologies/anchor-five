@@ -125,3 +125,7 @@ body.timing{padding-bottom:calc(200px + var(--safe-b))}
 .recov-card .btn{margin-top:8px}
 .recov-ctx{text-align:center;margin:10px 4px 0}
 .lnk{color:var(--brass2)}
+.swapname{font-size:18px;font-weight:650;text-align:left;padding:0;display:inline-flex;align-items:center;gap:6px}
+.swap-ic{color:var(--brass2);font-size:15px}
+.card.partial{opacity:.75}
+.swap-opt[disabled]{opacity:.55}
